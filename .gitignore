@@ -1,0 +1,6 @@
+settings.json
+*.bak
+_*.ps1
+*.png
+*.log
+Thumbs.db
