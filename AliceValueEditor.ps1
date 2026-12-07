@@ -570,12 +570,29 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
 }
 if (-not $script:LangCode -or -not $script:LangLabel.Contains($script:LangCode)) { $script:LangCode = Get-DefaultLang }
 
+# 插件界面的多语言文案(不放进 lang.ps1, 加载后合并进当前语言表)
+$script:PluginText = @{
+  'PluginTab'            = @{ 'zh-cn' = '插件'; 'zh-tw' = '外掛'; 'en' = 'Plugins'; 'ja' = 'プラグイン' }
+  'PluginReel'           = @{ 'zh-cn' = '轮盘最大值(只影响下方轮盘, 不影响随机产物)'; 'zh-tw' = '輪盤最大值(只影響下方輪盤, 不影響隨機產物)'; 'en' = 'Max-value reels (spinner only, random loot unaffected)'; 'ja' = 'リール最大値(下のリールのみ, ランダム入手には影響なし)' }
+  'PluginRestore'        = @{ 'zh-cn' = '还原原版表'; 'zh-tw' = '還原原版表'; 'en' = 'Restore original'; 'ja' = '元の表に戻す' }
+  'PluginNoAssets'       = @{ 'zh-cn' = '未找到 resources.assets, 请先设置游戏路径'; 'zh-tw' = '找不到 resources.assets, 請先設定遊戲路徑'; 'en' = 'resources.assets not found; set the game path first'; 'ja' = 'resources.assets が見つかりません。先にゲームパスを設定してください' }
+  'PluginNoTable'        = @{ 'zh-cn' = '这个 resources.assets 里没有轮盘表, 可能版本不同'; 'zh-tw' = '這個 resources.assets 裡沒有輪盤表, 可能版本不同'; 'en' = 'No reel table in this resources.assets (different version?)'; 'ja' = 'この resources.assets にリール表がありません(バージョン違い?)' }
+  'PluginNoBackup'       = @{ 'zh-cn' = '没有原版备份 resources.assets.bak, 无法换回原版表'; 'zh-tw' = '沒有原版備份 resources.assets.bak, 無法換回原版表'; 'en' = 'Original backup resources.assets.bak is missing; cannot revert'; 'ja' = 'バックアップ resources.assets.bak がないため戻せません' }
+  'PluginBackupMismatch' = @{ 'zh-cn' = '备份与当前文件的轮盘表长度不一致, 已中止(文件未改动)'; 'zh-tw' = '備份與目前檔案的輪盤表長度不一致, 已中止(檔案未改動)'; 'en' = 'Backup reel table length differs; aborted (file unchanged)'; 'ja' = 'バックアップのリール表長が一致しません。中止しました(未変更)' }
+  'PluginFailLen'        = @{ 'zh-cn' = '写入后文件长度发生变化, 已中止:'; 'zh-tw' = '寫入後檔案長度發生變化, 已中止:'; 'en' = 'File length would change; aborted:'; 'ja' = '書き込み後にファイル長が変わるため中止:' }
+  'PluginStateOn'        = @{ 'zh-cn' = '状态: 已启用 (轮盘必出最高) | 原版表已备份为 resources.assets.bak'; 'zh-tw' = '狀態: 已啟用 (輪盤必出最高) | 原版表已備份為 resources.assets.bak'; 'en' = 'State: enabled (reels always max) | original backed up as resources.assets.bak'; 'ja' = '状態: 有効(リール常に最大) | 元の表は resources.assets.bak に保存' }
+  'PluginStateOff'       = @{ 'zh-cn' = '状态: 未启用 (读取游戏原版表)'; 'zh-tw' = '狀態: 未啟用 (讀取遊戲原版表)'; 'en' = 'State: disabled (using the original table)'; 'ja' = '状態: 無効(元の表を使用)' }
+  'PluginApplied'        = @{ 'zh-cn' = '插件已启用: 轮盘已全部替换为最大值'; 'zh-tw' = '外掛已啟用: 輪盤已全部替換為最大值'; 'en' = 'Plugin enabled: all reels now give max values'; 'ja' = 'プラグイン有効: リールは全て最大値に' }
+  'PluginRemoved'        = @{ 'zh-cn' = '插件已卸载: 已换回游戏原版轮盘表'; 'zh-tw' = '外掛已卸載: 已換回遊戲原版輪盤表'; 'en' = 'Plugin removed: original reel table restored'; 'ja' = 'プラグイン無効: 元のリール表に戻しました' }
+}
+
 function Use-Language([string]$code) {
   if (-not $script:LangLabel.Contains($code)) { $code = 'en' }
   $script:LangCode = $code
   $pack = Get-LangPack $code
   if ($pack) { $script:S = $pack.Ui; $script:IT = $pack.Items; $script:Groups = $pack.Groups }
   else { $script:S = @{}; $script:IT = @{}; $script:Groups = @{} }
+  foreach ($pk in $script:PluginText.Keys) { if ($script:PluginText[$pk].ContainsKey($code)) { $script:S[$pk] = $script:PluginText[$pk][$code] } }
   $script:SkillNames = Get-GameSkillNames $script:DllPath
 }
 Use-Language $script:LangCode
@@ -640,6 +657,95 @@ function Test-Range($row, [single]$val) {
   return $null
 }
 
+# ============================ 插件: 轮盘最大值 ============================
+$script:L1 = [System.Text.Encoding]::GetEncoding(28591)
+$script:AssetsPath = ''
+$script:pluginBusy = $false
+$script:ReelFamMax = [ordered]@{
+  'GRADE'     = 'GRADE4'
+  'COUNT_ADD' = 'COUNT_ADD5'
+  'COUNT_MUL' = 'COUNT_MUL2'
+  'ADD_MONEY' = 'ADD_MONEY30'
+}
+$script:ReelRx = [regex]'(?m)^(GRADE\d+|COUNT_ADD\d+|COUNT_MUL\d+|ADD_MONEY\d+)([ \t\r]*)$'
+
+function Get-AssetsPath {
+  if ($script:AssetsPath) { return $script:AssetsPath }
+  if ($script:DllPath) {
+    $dataDir = Split-Path (Split-Path $script:DllPath -Parent) -Parent
+    $p = Join-Path $dataDir 'resources.assets'
+    if (Test-Path -LiteralPath $p) { $script:AssetsPath = $p; return $p }
+  }
+  return ''
+}
+
+function Get-ReelSpan([string]$text) {
+  $start = $text.IndexOf('/* ___ GRADE1 ___ */')
+  if ($start -lt 0) { throw (T 'PluginNoTable') }
+  $end = $text.IndexOf('td107.fatal', $start)
+  if ($end -lt 0) { $end = [Math]::Min($start + 20000, $text.Length) }
+  return @($start, $end)
+}
+
+function Get-ReelPlan2([string]$text) {
+  $span = Get-ReelSpan $text
+  $chunk = $text.Substring($span[0], $span[1] - $span[0])
+  $plan = New-Object System.Collections.ArrayList
+  foreach ($m in $script:ReelRx.Matches($chunk)) {
+    $code = $m.Groups[1].Value
+    $fam = ($code -replace '\d+$', '')
+    if (-not $script:ReelFamMax.Contains($fam)) { continue }
+    $want = $script:ReelFamMax[$fam]
+    if ($want.Length -ne $code.Length) { continue }
+    if ($want -eq $code) { continue }
+    [void]$plan.Add([pscustomobject]@{ Offset = $span[0] + $m.Groups[1].Index; Old = $code; New = $want })
+  }
+  return $plan
+}
+
+function Test-ReelMax([string]$assets) {
+  if (-not $assets -or -not (Test-Path -LiteralPath $assets)) { return $false }
+  $text = $script:L1.GetString([IO.File]::ReadAllBytes($assets))
+  return ((Get-ReelPlan2 $text).Count -eq 0)
+}
+
+function Set-ReelMax([string]$assets, [bool]$enable) {
+  if (-not $assets) { throw (T 'PluginNoAssets') }
+  if (-not (Test-Path -LiteralPath $assets)) { throw ((T 'PluginNoAssets') + ' ' + $assets) }
+  $bytes = [IO.File]::ReadAllBytes($assets)
+  $text = $script:L1.GetString($bytes)
+  $span = Get-ReelSpan $text
+  $bak = "$assets.bak"
+
+  if ($enable) {
+    $plan = Get-ReelPlan2 $text
+    if ($plan.Count -eq 0) { return 0 }
+    if (-not (Test-Path -LiteralPath $bak)) { Copy-Item -LiteralPath $assets -Destination $bak }
+    $sb = New-Object System.Text.StringBuilder $text
+    for ($i = $plan.Count - 1; $i -ge 0; $i--) {
+      $p = $plan[$i]
+      [void]$sb.Remove($p.Offset, $p.Old.Length)
+      [void]$sb.Insert($p.Offset, $p.New)
+    }
+    $new = $script:L1.GetBytes($sb.ToString())
+    if ($new.Length -ne $bytes.Length) { throw ((T 'PluginFailLen') + " $($bytes.Length) -> $($new.Length)") }
+    [IO.File]::WriteAllBytes($assets, $new)
+    return $plan.Count
+  }
+
+  if (-not (Test-Path -LiteralPath $bak)) { throw (T 'PluginNoBackup') }
+  $btext = $script:L1.GetString([IO.File]::ReadAllBytes($bak))
+  $bspan = Get-ReelSpan $btext
+  if (($bspan[1] - $bspan[0]) -ne ($span[1] - $span[0])) { throw (T 'PluginBackupMismatch') }
+  $current = $text.Substring($span[0], $span[1] - $span[0])
+  $origin = $btext.Substring($bspan[0], $bspan[1] - $bspan[0])
+  if ($current -eq $origin) { return 0 }
+  $newText = $text.Substring(0, $span[0]) + $origin + $text.Substring($span[1])
+  $new = $script:L1.GetBytes($newText)
+  if ($new.Length -ne $bytes.Length) { throw ((T 'PluginFailLen') + " $($bytes.Length) -> $($new.Length)") }
+  [IO.File]::WriteAllBytes($assets, $new)
+  return 1
+}
 # ============================ 主窗口 ============================
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object System.Windows.Forms.Form
@@ -815,6 +921,72 @@ $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.SetBounds(636, 18, 460, 20); $lblStatus.AutoEllipsis = $true
 [void]$bottom.Controls.AddRange(@($btnApply, $btnResetAll, $btnReload, $btnRestore, $btnSettings, $btnAbout, $lblStatus))
 [void]$form.Controls.Add($bottom)
+# ---------- 插件栏 ----------
+$script:pnlPlugin = New-Object System.Windows.Forms.Panel
+$script:pnlPlugin.Dock = 'Bottom'; $script:pnlPlugin.Height = 84; $script:pnlPlugin.Padding = New-Object System.Windows.Forms.Padding(8, 4, 8, 4)
+$script:gbPlugin = New-Object System.Windows.Forms.GroupBox
+$script:gbPlugin.SetBounds(8, 2, 1088, 76)
+$script:chkReel = New-Object System.Windows.Forms.CheckBox
+$script:chkReel.SetBounds(14, 30, 380, 24)
+$script:btnPluginRestore = New-Object System.Windows.Forms.Button
+$script:btnPluginRestore.SetBounds(404, 28, 130, 28)
+$script:lblPlugin = New-Object System.Windows.Forms.Label
+$script:lblPlugin.SetBounds(548, 14, 528, 50)
+$script:lblPlugin.AutoEllipsis = $true
+[void]$script:gbPlugin.Controls.AddRange(@($script:chkReel, $script:btnPluginRestore, $script:lblPlugin))
+[void]$script:pnlPlugin.Controls.Add($script:gbPlugin)
+[void]$form.Controls.Add($script:pnlPlugin)
+
+function Update-PluginUi {
+  $a = Get-AssetsPath
+  $script:pluginBusy = $true
+  try {
+    if (-not $a) {
+      $script:chkReel.Enabled = $false
+      $script:btnPluginRestore.Enabled = $false
+      $script:chkReel.Checked = $false
+      $script:lblPlugin.Text = (T 'PluginNoAssets')
+    } else {
+      $on = Test-ReelMax $a
+      $script:chkReel.Enabled = $true
+      $script:btnPluginRestore.Enabled = $true
+      $script:chkReel.Checked = $on
+      $script:lblPlugin.Text = $(if ($on) { T 'PluginStateOn' } else { T 'PluginStateOff' })
+    }
+  } catch {
+    $script:chkReel.Enabled = $false
+    $script:lblPlugin.Text = $_.Exception.Message
+  } finally {
+    $script:pluginBusy = $false
+  }
+}
+
+$script:chkReel.add_CheckedChanged({
+  param($s1, $e1)
+  if ($script:pluginBusy) { return }
+  try {
+    $a = Get-AssetsPath
+    $n = Set-ReelMax $a ([bool]$s1.Checked)
+    Update-PluginUi
+    if ($n -gt 0) { $lblStatus.Text = $(if ($s1.Checked) { T 'PluginApplied' } else { T 'PluginRemoved' }) }
+  } catch {
+    $script:pluginBusy = $true
+    $s1.Checked = -not $s1.Checked
+    $script:pluginBusy = $false
+    [void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message, (T 'DlgError'), 'OK', 'Error')
+  }
+})
+
+$script:btnPluginRestore.add_Click({
+  try {
+    $a = Get-AssetsPath
+    $n = Set-ReelMax $a $false
+    Update-PluginUi
+    $lblStatus.Text = $(if ($n -gt 0) { T 'PluginRemoved' } else { T 'PluginStateOff' })
+  } catch {
+    [void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message, (T 'DlgError'), 'OK', 'Error')
+  }
+})
 $form.Controls.SetChildIndex($grid, 0)
 
 function Set-Status([string]$text, [string]$color) {
@@ -861,6 +1033,10 @@ function Apply-Texts {
   $btnCol.Text = (T 'BtnReset')
   $cmbLang.SelectedIndex = [array]::IndexOf(@($script:LangLabel.Keys), $script:LangCode)
   $lblPath.Text = [string]$script:DllPath
+  $script:gbPlugin.Text = (T 'PluginTab')
+  $script:chkReel.Text = (T 'PluginReel')
+  $script:btnPluginRestore.Text = (T 'PluginRestore')
+  Update-PluginUi
   Resize-BottomButtons
 }
 
@@ -923,7 +1099,9 @@ function Set-TargetDll([string]$dll) {
   $script:SavedDll = $dll
   $lblPath.Text = $dll
   $script:SkillNames = Get-GameSkillNames $dll
+  $script:AssetsPath = ''
   Load-Grid
+  Apply-Texts
   Save-Settings
 }
 

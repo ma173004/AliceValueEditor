@@ -86,3 +86,62 @@ settings.json          运行后生成：路径 / 语言 / 容差 / 列宽
 ## License
 
 MIT。见 `LICENSE`。
+## 转轮必出最高 (reelmax.ps1)
+
+游戏左下角「转轮」抽的不是写死的代码，而是 `resources.assets` 里一张明文数据表（TextAsset），结构如下：
+
+```
+/* ___ GRADE1 ___ */        品质轮盘 1：每行一个可能结果
+GRADE0 / GRADE1 / GRADE2
+%RARE 1                     该轮盘的稀有度(影响出现概率)
+/* ___ COUNT_ADD2 ___ */
+COUNT_ADD1 ... COUNT_ADD4
+/* ___ COUNT_MUL1 ___ */
+COUNT_MUL1 / COUNT_MUL2
+/* ___ ADD_MONEY ___ */
+ADD_MONEY10 / 20 / 30
+/* ___ RANDOM ___ */        混合轮盘
+```
+
+`nel.ReelManager.initReelScript()` 读出每个 section 后调用 `ItemReelContainer.shuffle()`
+（内部是 `XX.X.shuffle()`，位于 `unsafeAssem.dll`）对该表做**整表洗牌**，再从中取结果。
+所以「让每一行都是最大值」就等于「必出最高」。
+
+```powershell
+.\reelmax.ps1 -DryRun     # 预览会改哪些行
+.\reelmax.ps1             # 打补丁(先备份 resources.assets.bak)
+.\reelmax.ps1 -Restore    # 还原
+```
+
+替换规则（全部等长，字节数不变，不会破坏 assets 偏移）：
+
+| 家族 | 原值 | 改为 |
+|---|---|---|
+| GRADE0~3 | 6 字节 | `GRADE4` |
+| COUNT_ADD0~4 | 10 字节 | `COUNT_ADD5` |
+| COUNT_MUL1 | 10 字节 | `COUNT_MUL2` |
+| ADD_MONEY10/20 | 11 字节 | `ADD_MONEY30` |
+
+只改 86 个字节（每个数字位 1 字节），`RANDOM` 混合轮盘也会一起变成最大值。
+物品本身的掉落（`itemreel` 表、品质抽取 `obtainInfo.getRandomGrade()`）不受影响。
+
+## 插件: 轮盘最大值 (界面内开关)
+
+主界面底部「插件」栏: 勾选 **轮盘最大值(只影响下方轮盘, 不影响随机产物)** 即生效, 取消勾选或点
+「还原原版表」即可复原。全部操作只动 `resources.assets` 里的轮盘表字节。
+
+原理与"两个表"的模型:
+
+| 文件 | 内容 | 用途 |
+|---|---|---|
+| `resources.assets` | 当前生效的表 | 游戏实际读取 |
+| `resources.assets.bak` | 原版表(首次启用时自动生成) | 卸载时写回 |
+
+两种表长度完全相同(每个数字位 1 字节), 所以"启用/卸载"就是把这段字节在两个状态之间互换,
+不会破坏 assets 的内部偏移, 也不会影响其它资源。写入前后都会校验文件长度不变。
+
+勾选 = 把每个 section 的每一行换成该 section 的最大值: `GRADE*`→`GRADE4`,
+`COUNT_ADD*`→`COUNT_ADD5`, `COUNT_MUL1`→`COUNT_MUL2`, `ADD_MONEY10/20`→`ADD_MONEY30`。
+取消勾选 = 从 `.bak` 取出原始表字节覆盖回去(逐字节与原版一致)。
+
+命令行等价物: `reelmax.ps1`(参数 `-DryRun` / `-Restore`)。
