@@ -1,4 +1,4 @@
-# 版本v0.2 新增輪盤插件
+# 版本v0.2 新增輪盤插件(修復版)
 # Alice in Cradle 数值编辑器 (ver.030)
 
 给单机游戏 Alice in Cradle 修改判定帧数值的小工具（PowerShell + WinForms 图形界面）。
