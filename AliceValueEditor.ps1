@@ -570,6 +570,7 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
 }
 if (-not $script:LangCode -or -not $script:LangLabel.Contains($script:LangCode)) { $script:LangCode = Get-DefaultLang }
 
+<<<<<<< HEAD
 # 插件界面的多语言文案(不放进 lang.ps1, 加载后合并进当前语言表)
 $script:PluginText = @{
   'PluginTab'            = @{ 'zh-cn' = '插件'; 'zh-tw' = '外掛'; 'en' = 'Plugins'; 'ja' = 'プラグイン' }
@@ -586,13 +587,18 @@ $script:PluginText = @{
   'PluginRemoved'        = @{ 'zh-cn' = '插件已卸载: 已换回游戏原版轮盘表'; 'zh-tw' = '外掛已卸載: 已換回遊戲原版輪盤表'; 'en' = 'Plugin removed: original reel table restored'; 'ja' = 'プラグイン無効: 元のリール表に戻しました' }
 }
 
+=======
+>>>>>>> 510c292a48a875d18152ab1afee28234fa93c3d2
 function Use-Language([string]$code) {
   if (-not $script:LangLabel.Contains($code)) { $code = 'en' }
   $script:LangCode = $code
   $pack = Get-LangPack $code
   if ($pack) { $script:S = $pack.Ui; $script:IT = $pack.Items; $script:Groups = $pack.Groups }
   else { $script:S = @{}; $script:IT = @{}; $script:Groups = @{} }
+<<<<<<< HEAD
   foreach ($pk in $script:PluginText.Keys) { if ($script:PluginText[$pk].ContainsKey($code)) { $script:S[$pk] = $script:PluginText[$pk][$code] } }
+=======
+>>>>>>> 510c292a48a875d18152ab1afee28234fa93c3d2
   $script:SkillNames = Get-GameSkillNames $script:DllPath
 }
 Use-Language $script:LangCode
@@ -657,6 +663,7 @@ function Test-Range($row, [single]$val) {
   return $null
 }
 
+<<<<<<< HEAD
 # ============================ 插件: 轮盘最大值 ============================
 $script:L1 = [System.Text.Encoding]::GetEncoding(28591)
 $script:AssetsPath = ''
@@ -746,6 +753,8 @@ function Set-ReelMax([string]$assets, [bool]$enable) {
   [IO.File]::WriteAllBytes($assets, $new)
   return 1
 }
+=======
+>>>>>>> 510c292a48a875d18152ab1afee28234fa93c3d2
 # ============================ 主窗口 ============================
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object System.Windows.Forms.Form
@@ -921,6 +930,7 @@ $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.SetBounds(636, 18, 460, 20); $lblStatus.AutoEllipsis = $true
 [void]$bottom.Controls.AddRange(@($btnApply, $btnResetAll, $btnReload, $btnRestore, $btnSettings, $btnAbout, $lblStatus))
 [void]$form.Controls.Add($bottom)
+<<<<<<< HEAD
 # ---------- 插件栏 ----------
 $script:pnlPlugin = New-Object System.Windows.Forms.Panel
 $script:pnlPlugin.Dock = 'Bottom'; $script:pnlPlugin.Height = 84; $script:pnlPlugin.Padding = New-Object System.Windows.Forms.Padding(8, 4, 8, 4)
@@ -987,6 +997,8 @@ $script:btnPluginRestore.add_Click({
     [void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message, (T 'DlgError'), 'OK', 'Error')
   }
 })
+=======
+>>>>>>> 510c292a48a875d18152ab1afee28234fa93c3d2
 $form.Controls.SetChildIndex($grid, 0)
 
 function Set-Status([string]$text, [string]$color) {
@@ -1033,10 +1045,13 @@ function Apply-Texts {
   $btnCol.Text = (T 'BtnReset')
   $cmbLang.SelectedIndex = [array]::IndexOf(@($script:LangLabel.Keys), $script:LangCode)
   $lblPath.Text = [string]$script:DllPath
+<<<<<<< HEAD
   $script:gbPlugin.Text = (T 'PluginTab')
   $script:chkReel.Text = (T 'PluginReel')
   $script:btnPluginRestore.Text = (T 'PluginRestore')
   Update-PluginUi
+=======
+>>>>>>> 510c292a48a875d18152ab1afee28234fa93c3d2
   Resize-BottomButtons
 }
 
@@ -1099,9 +1114,13 @@ function Set-TargetDll([string]$dll) {
   $script:SavedDll = $dll
   $lblPath.Text = $dll
   $script:SkillNames = Get-GameSkillNames $dll
+<<<<<<< HEAD
   $script:AssetsPath = ''
   Load-Grid
   Apply-Texts
+=======
+  Load-Grid
+>>>>>>> 510c292a48a875d18152ab1afee28234fa93c3d2
   Save-Settings
 }
 
